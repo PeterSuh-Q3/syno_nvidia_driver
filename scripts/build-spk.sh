@@ -123,15 +123,16 @@ case "$VARIANT" in
     exit 2
     ;;
   kver4-72)
-    PACKAGE_REVISION=6
+    WORK="$ROOT/work/release-kver4-72-persistence-8"
+    PACKAGE_REVISION=8
     DRIVER=550.163.01
     KSUFFIX=44302
     PLATFORMS="$KVER4_PLATFORMS"
     PACKAGE=syno-nvidia-driver-kver4-dsm72
     OS_MIN_VER=7.2-00000
     BUNDLE_GSP=0
-    DESC_EN="NVIDIA 550.163.01 driver for kernel 4.4.302 (DSM 7.2–7.4); bundled platforms: ${PLATFORMS}. At startup, selects the current platform's modules only when the bundled kernel ABI matches. Reboot after migration if NVIDIA modules are already loaded."
-    DESC_KR="커널 4.4.302용 NVIDIA 550.163.01 드라이버입니다(DSM 7.2–7.4). 포함 플랫폼은 ${PLATFORMS}입니다. 시작 시 번들 커널 ABI가 일치하는 경우에만 현재 플랫폼의 모듈을 선택합니다. 마이그레이션 후 NVIDIA 모듈이 이미 적재되어 있다면 재부팅하십시오."
+    DESC_EN="NVIDIA 550.163.01 driver for kernel 4.4.302 (DSM 7.2–7.4); bundled platforms: ${PLATFORMS}. Selects modules only when their kernel ABI matches. Attempts to enable GPU persistence after driver activation; idle power savings are not guaranteed. Reboot after migration if NVIDIA modules are already loaded."
+    DESC_KR="커널 4.4.302용 NVIDIA 550.163.01 드라이버입니다(DSM 7.2–7.4). 포함 플랫폼: ${PLATFORMS}. 커널 ABI가 일치하는 모듈만 선택합니다. 드라이버 활성화 후 GPU persistence mode 활성화를 시도하며 유휴 전력 절감은 보장되지 않습니다. 마이그레이션 후 NVIDIA 모듈이 이미 적재되어 있다면 재부팅하십시오."
     FILESUFFIX="-dsm7.2-7.4"
     ;;
   kver4-70)
@@ -148,6 +149,20 @@ case "$VARIANT" in
     ;;
   *) echo "Unknown variant: $VARIANT (expected kver5-580-open | kver5-580-proprietary | kver5-595-open | kver5-595-proprietary | kver4-72 | kver4-70)" >&2; exit 2 ;;
 esac
+
+# Experimental build is isolated from normal assembly and release artifacts.
+if [[ "${NVIDIA_PERSISTENCE_PILOT:-0}" == 1 ]]; then
+  case "$VARIANT" in
+    kver5-580-proprietary) PACKAGE_REVISION=9; PERSISTENCE_PILOT_PLATFORM=v1000nk ;;
+    kver4-72) PACKAGE_REVISION=7; PERSISTENCE_PILOT_PLATFORM=broadwellnk ;;
+    *) echo 'persistence pilot supports only 580 proprietary or kver4-72' >&2; exit 1 ;;
+  esac
+  WORK="$ROOT/work/persistence-pilot-$VARIANT"
+  OUT="$ROOT/dist/persistence-pilot"
+  DISPLAYNAME="$DISPLAYNAME (Persistence Pilot)"
+  DESC_EN="$DESC_EN Experimental pilot: attempts to enable persistence on detected NVIDIA GPUs after driver activation; idle power savings are not guaranteed."
+  DESC_KR="$DESC_KR 시험용 패키지: 드라이버 활성화 후 감지된 NVIDIA GPU의 persistence mode 활성화를 시도합니다. 유휴 전력 절감은 보장되지 않습니다."
+fi
 
 # Keep migration candidates isolated from existing SPKs and assembly trees.
 if [[ "${PLATFORM_MIGRATION_BUILD:-0}" == 1 ]]; then
@@ -378,6 +393,15 @@ chmod 0755 "$WORK/scripts/"*
 # installs to a different /var/packages/<name>/target.
 mkdir -p "$WORK/target/bin/helper"
 cp "$ROOT/spk/bin/nvidia-backend.sh" "$WORK/target/bin/nvidia-backend.sh"
+if [[ "${NVIDIA_PERSISTENCE_PILOT:-0}" == 1 ]]; then
+  cp "$ROOT/spk/bin/nvidia-persistence-pilot.sh" "$WORK/target/share/nvidia-persistence-pilot.sh"
+  chmod 0555 "$WORK/target/share/nvidia-persistence-pilot.sh"
+  printf '%s\n' "$PERSISTENCE_PILOT_PLATFORM" > "$WORK/target/share/nvidia-persistence-pilot.enabled"
+elif [[ "$VARIANT" == kver4-72 ]]; then
+  cp "$ROOT/spk/bin/nvidia-persistence-pilot.sh" "$WORK/target/share/nvidia-persistence-pilot.sh"
+  chmod 0555 "$WORK/target/share/nvidia-persistence-pilot.sh"
+  : > "$WORK/target/share/nvidia-persistence.enabled"
+fi
 chmod 0755 "$WORK/target/bin/nvidia-backend.sh"
 if [[ "${NVIDIA_DIAGNOSTIC_BUILD:-0}" == 1 ]]; then
   python3 - "$WORK/target/bin/nvidia-backend.sh" <<'PY'

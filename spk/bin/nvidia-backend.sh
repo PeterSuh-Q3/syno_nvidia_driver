@@ -156,18 +156,27 @@ nvidia_modules_loaded() {
   grep -Eq '^nvidia(_uvm|_modeset|_drm)?[[:space:]]' /proc/modules 2>/dev/null
 }
 
-module_vermagic() {
+module_vermagic() (
   module=$1
-  if command -v modinfo >/dev/null 2>&1; then
-    modinfo -F vermagic "$module" 2>/dev/null
-  elif [ -x /usr/bin/kmod ]; then
-    /usr/bin/kmod modinfo -F vermagic "$module" 2>/dev/null
-  elif [ -x /bin/kmod ]; then
-    /bin/kmod modinfo -F vermagic "$module" 2>/dev/null
-  else
-    return 1
+  if command -v modinfo >/dev/null 2>&1 && result=$(modinfo -F vermagic "$module" 2>/dev/null) && [ -n "$result" ]; then
+    printf '%s\n' "$result"; exit 0
   fi
-}
+  kmod=''
+  for candidate in /usr/bin/kmod /bin/kmod; do
+    if [ -x "$candidate" ]; then kmod=$candidate; break; fi
+  done
+  [ -n "$kmod" ] || exit 1
+  if result=$("$kmod" modinfo -F vermagic "$module" 2>/dev/null) && [ -n "$result" ]; then
+    printf '%s\n' "$result"; exit 0
+  fi
+  umask 077
+  tmpdir=$(mktemp -d /tmp/nvidia-modinfo.XXXXXX) || exit 1
+  trap 'rm -f "$tmpdir/modinfo"; rmdir "$tmpdir"' EXIT HUP INT TERM
+  ln -s "$kmod" "$tmpdir/modinfo" || exit 1
+  result=$("$tmpdir/modinfo" -F vermagic "$module" 2>/dev/null) || exit 1
+  [ -n "$result" ] || exit 1
+  printf '%s\n' "$result"
+)
 
 platform_modules_match() {
   platform=$1
@@ -427,6 +436,7 @@ do_postinst() {
   mkdir -p /etc/ld.so.conf.d
   echo "$NVDIR/lib" > /etc/ld.so.conf.d/nvidia.conf
   [ -x /sbin/ldconfig ] && /sbin/ldconfig 2>/dev/null || true
+
 
   # ---- GPU detection + GSP firmware (bundled, no network needed) ----
   GPUID=""
@@ -708,6 +718,23 @@ do_start() {
   fi
 
   [ -x /sbin/ldconfig ] && /sbin/ldconfig 2>/dev/null || true
+
+  if [ -f "$RUNTIME/share/nvidia-persistence.enabled" ]; then
+    if [ -n "$EXPECTED_DRV" ] && [ "$EXPECTED_DRV" = "$RUNNING_DRV" ]; then
+      /bin/sh "$RUNTIME/share/nvidia-persistence-pilot.sh" "$NVDIR/bin/nvidia-smi" >>"$RCLOG" 2>&1 || rclog "persistence: failed or unsupported; driver start continues"
+    else
+      rclog "persistence: skipped: active driver mismatch"
+    fi
+  elif [ -f "$RUNTIME/share/nvidia-persistence-pilot.enabled" ]; then
+    PILOT_PLATFORM=$(cat "$RUNTIME/share/nvidia-persistence-pilot.enabled")
+    # Existing stage-one pilot shipped an empty marker for v1000nk.
+    [ -n "$PILOT_PLATFORM" ] || PILOT_PLATFORM=v1000nk
+    if { [ "$PILOT_PLATFORM" = v1000nk ] || [ "$PILOT_PLATFORM" = broadwellnk ]; } && [ "$CURP" = "$PILOT_PLATFORM" ] && [ -n "$EXPECTED_DRV" ] && [ "$EXPECTED_DRV" = "$RUNNING_DRV" ]; then
+      /bin/sh "$RUNTIME/share/nvidia-persistence-pilot.sh" "$NVDIR/bin/nvidia-smi" >>"$RCLOG" 2>&1 || rclog "persistence pilot: failed or unsupported; driver start continues"
+    else
+      rclog "persistence pilot: skipped: platform or active driver mismatch"
+    fi
+  fi
 
   # Container Manager runtime re-assertion (only if the optional layer was
   # staged - idempotent merge, safe to repeat every boot).
