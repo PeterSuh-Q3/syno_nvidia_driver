@@ -36,7 +36,7 @@ case "$VARIANT" in
     # while the standard open package now consumes the promoted KMS module set.
     WORK="$ROOT/work/spk-kver5-580-open-kms"
     DRIVER=580.173.02
-    PACKAGE_REVISION=6
+    PACKAGE_REVISION=7
     KSUFFIX=51055
     PLATFORMS="$KVER5_PLATFORMS"
     PACKAGE=syno-nvidia-driver-kver5-580-open
@@ -60,7 +60,7 @@ case "$VARIANT" in
     # not lost to the DSM boot-time service ordering race.
     WORK="$ROOT/work/spk-kver5-580-proprietary-rev4"
     DRIVER=580.173.02
-    PACKAGE_REVISION=7
+    PACKAGE_REVISION=8
     KSUFFIX=51055
     PLATFORMS="$KVER5_PLATFORMS"
     PACKAGE=syno-nvidia-driver-kver5-580-proprietary
@@ -81,7 +81,7 @@ case "$VARIANT" in
     # modules and current shared quad-DRM provider archives in a new tree.
     WORK="$ROOT/work/spk-kver5-595-open-kms"
     DRIVER=595.99.02
-    PACKAGE_REVISION=5
+    PACKAGE_REVISION=6
     KSUFFIX=51055
     PLATFORMS="$KVER5_PLATFORMS"
     PACKAGE=syno-nvidia-driver-kver5-595-open
@@ -102,7 +102,7 @@ case "$VARIANT" in
   kver5-595-proprietary)
     WORK="$ROOT/work/spk-kver5-595-proprietary-rev5"
     DRIVER=595.99.02
-    PACKAGE_REVISION=6
+    PACKAGE_REVISION=7
     KSUFFIX=51055
     PLATFORMS="$KVER5_PLATFORMS"
     PACKAGE=syno-nvidia-driver-kver5-595-proprietary
@@ -124,7 +124,7 @@ case "$VARIANT" in
     ;;
   kver4-72)
     WORK="$ROOT/work/release-kver4-72-persistence-8"
-    PACKAGE_REVISION=8
+    PACKAGE_REVISION=7
     DRIVER=550.163.01
     KSUFFIX=44302
     PLATFORMS="$KVER4_PLATFORMS"
@@ -136,7 +136,7 @@ case "$VARIANT" in
     FILESUFFIX="-dsm7.2-7.4"
     ;;
   kver4-70)
-    PACKAGE_REVISION=6
+    PACKAGE_REVISION=7
     DRIVER=550.163.01
     KSUFFIX=44180
     PLATFORMS="$KVER4_PLATFORMS"
@@ -149,6 +149,13 @@ case "$VARIANT" in
     ;;
   *) echo "Unknown variant: $VARIANT (expected kver5-580-open | kver5-580-proprietary | kver5-595-open | kver5-595-proprietary | kver4-72 | kver4-70)" >&2; exit 2 ;;
 esac
+
+# Keep previous work trees intact for the six-package persistence release.
+WORK="$ROOT/work/release-persistence-20261129-$VARIANT"
+if [[ "$VARIANT" != kver4-72 ]]; then
+  DESC_EN="$DESC_EN Attempts to enable GPU persistence after driver activation; idle power savings are not guaranteed."
+  DESC_KR="$DESC_KR 드라이버 활성화 후 GPU persistence mode 활성화를 시도하며 유휴 전력 절감은 보장되지 않습니다."
+fi
 
 # Experimental build is isolated from normal assembly and release artifacts.
 if [[ "${NVIDIA_PERSISTENCE_PILOT:-0}" == 1 ]]; then
@@ -397,7 +404,7 @@ if [[ "${NVIDIA_PERSISTENCE_PILOT:-0}" == 1 ]]; then
   cp "$ROOT/spk/bin/nvidia-persistence-pilot.sh" "$WORK/target/share/nvidia-persistence-pilot.sh"
   chmod 0555 "$WORK/target/share/nvidia-persistence-pilot.sh"
   printf '%s\n' "$PERSISTENCE_PILOT_PLATFORM" > "$WORK/target/share/nvidia-persistence-pilot.enabled"
-elif [[ "$VARIANT" == kver4-72 ]]; then
+else
   cp "$ROOT/spk/bin/nvidia-persistence-pilot.sh" "$WORK/target/share/nvidia-persistence-pilot.sh"
   chmod 0555 "$WORK/target/share/nvidia-persistence-pilot.sh"
   : > "$WORK/target/share/nvidia-persistence.enabled"
